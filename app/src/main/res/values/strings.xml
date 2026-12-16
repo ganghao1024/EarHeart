@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">耳边红心</string>
+    <string name="key_description">识别媒体按键。连接蓝牙音频设备时，按你设置的规则控制网易云音乐的红心、切歌或播放暂停。不会读取屏幕内容。</string>
+    <string name="player_detail">播放器检测　·　%1$s</string>
+    <string name="tone_level">提示音量　%1$d%%</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#CF3554</item>
+        <item name="android:windowBackground">#F6F6FA</item>
+        <item name="android:navigationBarColor">#F6F6FA</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

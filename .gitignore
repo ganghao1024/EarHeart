@@ -1,0 +1,12 @@
+/.gradle/
+/.idea/
+/local.properties
+**/build/
+*.iml
+*.jks
+*.keystore
+*.p12
+*.dpapi
+/EarHeart.apk
+*.apk.idsig
+*.log
