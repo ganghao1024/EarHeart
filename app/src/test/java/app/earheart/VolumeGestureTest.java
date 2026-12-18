@@ -6,9 +6,9 @@ import static org.junit.Assert.*;
 public class VolumeGestureTest {
     @Test public void screenOffSamplesCatchBothRealSwipesWithoutBroadcasts() {
         // Relative to 15:11:31 on the phone. Both first broadcasts were dropped.
-        int interval = VolumeGesture.SCREEN_OFF_SAMPLE_MS;
+        int interval = ScreenSampling.SAMPLE_MS;
         for (int offset = 0; offset < interval; offset++) {
-            VolumeGesture detector = new VolumeGesture(60, 160);
+            VolumeGesture detector = new VolumeGesture(60);
             int matches = 0;
             for (int t = offset; t < 6000; t += interval) {
                 boolean raised = (t >= 706 && t < 1016) || (t >= 4933 && t < 5285);
@@ -24,7 +24,7 @@ public class VolumeGestureTest {
     }
 
     @Test public void broadcastAndSamplingShareTheSameGesture() {
-        VolumeGesture detector = new VolumeGesture(60, 160);
+        VolumeGesture detector = new VolumeGesture(60);
         assertEquals(0, detector.change(71, 100));
         assertEquals(0, detector.change(71, 180));
         assertEquals(Rules.UP_DOWN, detector.change(60, 420));
@@ -33,7 +33,7 @@ public class VolumeGestureTest {
     }
 
     @Test public void replaysRecordedVolumeStepsOnHighResolutionScale() {
-        VolumeGesture v = new VolumeGesture(54, 160);
+        VolumeGesture v = new VolumeGesture(54);
         // Consecutive STREAM_MUSIC events from the phone, in milliseconds.
         int[][] trace = {
                 {28864,60,0}, {31718,71,0}, {32250,60,Rules.UP_DOWN},
@@ -48,18 +48,38 @@ public class VolumeGestureTest {
         }
     }
 
-    @Test public void rejectsDragsIncompleteReturnsAndLongPauses() {
-        VolumeGesture v = new VolumeGesture(60, 160);
-        assertEquals(0, v.change(130, 200));
-        assertEquals(0, v.change(60, 600));
-        assertEquals(0, v.change(71, 1200));
-        assertEquals(0, v.change(64, 1700));
-        assertEquals(0, v.change(71, 4000));
-        assertEquals(0, v.change(64, 4020));
+    @Test public void acceptsPartialReturnsAndOvershootsInBothDirections() {
+        VolumeGesture v = new VolumeGesture(60);
+        assertEquals(0, v.change(71, 200));
+        assertEquals(Rules.UP_DOWN, v.change(64, 600));
+        assertEquals(0, v.change(50, 1200));
+        assertEquals(Rules.DOWN_UP, v.change(55, 1700));
+        assertEquals(0, v.change(60, 2000));
+        assertEquals(Rules.UP_DOWN, v.change(40, 2300));
+        assertEquals(0, v.change(35, 2600));
+        assertEquals(Rules.DOWN_UP, v.change(60, 3000));
+    }
+
+    @Test public void acceptsReversalOnAdjacentScreenOffSamples() {
+        VolumeGesture v = new VolumeGesture(60);
+        assertEquals(0, v.change(71, 1000));
+        assertEquals(Rules.UP_DOWN, v.change(64, 1000 + ScreenSampling.SAMPLE_MS));
+        assertEquals(0, v.change(64, 1200));
+        assertEquals(0, v.change(71, 1300));
+    }
+
+    @Test public void sameDirectionRefreshesWindowButDuplicateLevelDoesNot() {
+        VolumeGesture v = new VolumeGesture(4);
+        assertEquals(0, v.change(5, 100));
+        assertEquals(0, v.change(6, 2500));
+        assertEquals(Rules.UP_DOWN, v.change(5, 3000));
+        assertEquals(0, v.change(6, 4000));
+        assertEquals(0, v.change(6, 6000));
+        assertEquals(0, v.change(5, 6600));
     }
 
     @Test public void onlyTwoOppositeStepsWithinWindowTrigger() {
-        VolumeGesture v = new VolumeGesture(4, 15);
+        VolumeGesture v = new VolumeGesture(4);
         assertEquals(0, v.change(5, 100));
         assertEquals(0, v.change(5, 200));
         assertEquals(Rules.UP_DOWN, v.change(4, 550));
@@ -67,12 +87,12 @@ public class VolumeGestureTest {
         assertEquals(Rules.DOWN_UP, v.change(4, 1350));
     }
 
-    @Test public void ignoresLargeJumpsTimeoutAndNoise() {
-        VolumeGesture v = new VolumeGesture(5, 15);
-        assertEquals(0, v.change(8, 1000));
-        assertEquals(0, v.change(5, 1400));
-        assertEquals(0, v.change(6, 1800));
-        assertEquals(0, v.change(5, 5000));
-        assertEquals(0, v.change(6, 5050));
+    @Test public void includesWindowBoundariesButIgnoresJitterAndTimeout() {
+        for (int gap : new int[]{20, 59, 60, 120, 2000, 2500, 2501, 3200}) {
+            VolumeGesture v = new VolumeGesture(5);
+            assertEquals(0, v.change(7, 1000));
+            int expected = gap >= 60 && gap <= 2500 ? Rules.UP_DOWN : 0;
+            assertEquals("gap " + gap, expected, v.change(6, 1000 + gap));
+        }
     }
 }

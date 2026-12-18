@@ -92,8 +92,12 @@ final class Shortcut {
     // All callers use the main thread. Re-read before dispatch, then wait for the same song to change.
     static boolean like(Context context, String expectedTrack) {
         Context c = context.getApplicationContext();
-        if (pending) return true;
+        if (pending) {
+            VolumeMonitor.trace("like: awaiting confirmation");
+            return true;
+        }
         Player p = Player.read(c);
+        VolumeMonitor.trace("like: " + p.status);
         if (!expectedTrack.isEmpty() && !expectedTrack.equals(p.track)) {
             report(c, "歌曲已切换，请重新确认");
             return false;
@@ -105,16 +109,19 @@ final class Shortcut {
         SharedPreferences prefs = prefs(c);
         long age = System.currentTimeMillis() - prefs.getLong("sentAt", 0);
         if (p.track.equals(prefs.getString("lastSent", "")) && age >= 0 && age < 30000) {
+            VolumeMonitor.trace("like: duplicate blocked");
             report(c, "本首已发送过，请在网易云确认红心");
             return true;
         }
         try {
             if (!p.sendLike()) return false;
         } catch (SecurityException | IllegalStateException e) {
+            VolumeMonitor.trace("like: send failed");
             report(c, "发送失败，请检查通知使用权");
             return false;
         }
         pending = true;
+        VolumeMonitor.trace("like: sent");
         prefs.edit().putString("lastSent", p.track).putLong("sentAt", System.currentTimeMillis())
                 .putString("result", time() + "  已发送，等待网易云确认").apply();
         confirm(c, p.track, SystemClock.elapsedRealtime() + 4500);
@@ -126,11 +133,13 @@ final class Shortcut {
             Player now = Player.read(c);
             if (Heart.confirmed(track, now.track, now.state)) {
                 pending = false;
+                VolumeMonitor.trace("like: confirmed");
                 prefs(c).edit().remove("lastSent").apply();
                 report(c, "已喜欢 · " + now.title);
                 Chime.play(c, false);
             } else if (SystemClock.elapsedRealtime() >= deadline) {
                 pending = false;
+                VolumeMonitor.trace("like: unconfirmed");
                 report(c, "未确认结果，请在网易云查看");
             } else {
                 confirm(c, track, deadline);

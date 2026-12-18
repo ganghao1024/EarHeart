@@ -11,6 +11,8 @@ import android.view.ViewGroup;
 import android.view.View;
 import android.widget.TextView;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -96,6 +98,41 @@ public class SmokeTest {
         rules.remove(rules.find(88));
         rules.remove(rules.find(Rules.UP_DOWN));
         assertFalse(rules.hasRules());
+    }
+
+    @Test public void authorizedVolumeWatchWorksWithoutBoundServiceAndStopsOnRevocation() {
+        org.junit.Assume.assumeTrue(android.os.Build.HARDWARE.equals("ranchu")
+                || android.os.Build.HARDWARE.equals("goldfish"));
+        android.content.SharedPreferences p = Shortcut.prefs(context);
+        boolean enabled = p.getBoolean("enabled", false);
+        int input = p.getInt("input.8", 0);
+        test.runOnMainSync(() -> {
+            VolumeMonitor monitor = VolumeMonitor.get(context);
+            try {
+                p.edit().putBoolean("enabled", true).putInt("input.8", Rules.UP_DOWN).apply();
+                // Simulate granted access on a fresh emulator without a bound listener.
+                assertFalse(MusicListener.isConnected());
+                monitor.sync(true);
+                monitor.sync(true);
+                assertTrue(watching(monitor));
+                monitor.sync(false);
+                assertFalse(watching(monitor));
+                monitor.sync(true);
+                assertTrue(watching(monitor));
+                p.edit().putBoolean("enabled", false).apply();
+                monitor.sync(true);
+                assertFalse(watching(monitor));
+            } finally {
+                p.edit().putBoolean("enabled", enabled).putInt("input.8", input).apply();
+                monitor.sync(Player.allowed(context));
+            }
+        });
+    }
+
+    private boolean watching(VolumeMonitor monitor) {
+        StringWriter text = new StringWriter();
+        monitor.dump(new PrintWriter(text));
+        return text.toString().contains("watching=true");
     }
 
     @Test public void unrelatedButtonsCannotLike() {

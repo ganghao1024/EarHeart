@@ -1,8 +1,9 @@
 package app.earheart;
 
-/** Low frequency readiness checks run independently of vendor screen broadcasts. */
+/** Volume broadcasts can be delayed even with the screen on and the app in the background. */
 final class ScreenSampling {
     static final int CHECK_MS = 1500;
+    static final int SAMPLE_MS = 90;
     private long nextCheck;
     private boolean sampling;
 
@@ -14,8 +15,8 @@ final class ScreenSampling {
         nextCheck = 0;
     }
 
-    void checked(long now, boolean interactive, boolean bluetooth, boolean playing) {
-        sampling = !interactive && bluetooth && playing;
+    void checked(long now, boolean bluetooth, boolean playing) {
+        sampling = bluetooth && playing;
         nextCheck = now + CHECK_MS;
     }
 
@@ -24,6 +25,6 @@ final class ScreenSampling {
     }
 
     int delay() {
-        return sampling ? VolumeGesture.SCREEN_OFF_SAMPLE_MS : CHECK_MS;
+        return sampling ? SAMPLE_MS : CHECK_MS;
     }
 }

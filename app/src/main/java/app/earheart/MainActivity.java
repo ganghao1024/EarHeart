@@ -142,7 +142,7 @@ public final class MainActivity extends Activity {
         result = text(settings, "", 14, INK, false, 8);
         screenOptions = column();
         settings.addView(screenOptions);
-        screenOff = toggle(rowWithLabel(screenOptions, "熄屏监听"), "熄屏监听", ScreenOffService.PREF, true);
+        screenOff = toggle(rowWithLabel(screenOptions, "后台监听（含熄屏）"), "后台监听（含熄屏）", ScreenOffService.PREF, true);
         screenOff.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(ScreenOffService.PREF, checked).apply();
             ScreenOffService.sync(this);
@@ -205,6 +205,8 @@ public final class MainActivity extends Activity {
         }
         player = Player.read(this);
         boolean access = Player.allowed(this);
+        VolumeMonitor monitor = VolumeMonitor.get(this);
+        monitor.sync(access);
         String bt = Shortcut.bluetooth(this);
         device.setText(bt.isEmpty() ? "○  未连接蓝牙耳机  ·  去连接" : "●  " + bt + "  ·  已连接");
         device.setTextColor(bt.isEmpty() ? MUTED : GREEN);
@@ -220,11 +222,14 @@ public final class MainActivity extends Activity {
         boolean volumeRule = rules.usesVolume();
         screenOptions.setVisibility(volumeRule && enabled.isChecked() && access ? View.VISIBLE : View.GONE);
         screenOff.setChecked(prefs.getBoolean(ScreenOffService.PREF, true));
-        screenStatus.setText(screenOff.isChecked() ? ScreenOffService.status() : "已关闭额外检测，熄屏时可能漏掉音量变化。");
+        screenStatus.setText(screenOff.isChecked() ? ScreenOffService.status() : "已关闭主动检测，退到后台后可能漏掉音量变化。");
         boolean notices = getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
         showNotification.setVisibility(!notices && screenOff.isChecked() ? View.VISIBLE : View.GONE);
         volumeStatus.setVisibility(volumeRule && enabled.isChecked() ? View.VISIBLE : View.GONE);
-        if (volumeStatus.getVisibility() == View.VISIBLE) volumeStatus.setText(MusicListener.volumeStatus());
+        if (volumeStatus.getVisibility() == View.VISIBLE) {
+            volumeStatus.setText(monitor.status());
+            volumeStatus.setTextColor(access ? GREEN : RED);
+        }
         String last = Shortcut.label(prefs.getInt("lastKey", 0));
         detected.setText(last.isEmpty() ? (volumeRule ? "等待识别音量组合" : "还没收到媒体按键") :
                 "上次收到  " + last + "  ·  " + prefs.getString("keyTime", ""));
@@ -250,14 +255,13 @@ public final class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("测试音量组合")
                 .setMessage("正在连接音量监听…").setPositiveButton("结束测试", null).create();
         volumeTest = dialog;
+        VolumeMonitor monitor = VolumeMonitor.get(this);
         dialog.setOnDismissListener(d -> {
-            MusicListener.endPreview();
+            monitor.endPreview();
             volumeTest = null;
         });
         dialog.show();
-        if (!MusicListener.startPreview(dialog::setMessage)) {
-            dialog.setMessage("通知监听服务还没连接。请稍后再试，或检查通知使用权。");
-        }
+        monitor.startPreview(dialog::setMessage);
     }
 
     private void choose() {
@@ -306,7 +310,7 @@ public final class MainActivity extends Activity {
         boolean volume = code == Rules.UP_DOWN || code == Rules.DOWN_UP;
         LinearLayout form = column();
         form.setPadding(dp(24), dp(12), dp(24), dp(6));
-        String hint = volume ? "在 1.8 秒内将手机媒体音量调一格再调回。手机音量键也可能触发。" :
+        String hint = volume ? "两次调节间隔 0.06～2.5 秒，无需回到原音量。反向微调或使用手机音量键也可能触发。" :
                 code == Shortcut.ASSIST ? "需将耳边红心设为默认数字助理，会替换原助手。手机唤醒助手也可能触发。" :
                 "按手机收到的媒体指令执行，无法区分来自哪只耳机。启用后可能替代原来的按键功能。";
         text(form, hint, 14, MUTED, false, 2);

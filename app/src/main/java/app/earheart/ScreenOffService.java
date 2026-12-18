@@ -56,13 +56,13 @@ public final class ScreenOffService extends Service {
     }
 
     static String status() {
-        if (running) return "熄屏监听已启动 · 熄屏用蓝牙听网易云时会更频繁地检查音量，耗电会增加。";
-        return failure == null ? "正在启动熄屏监听…" : failure;
+        if (running) return "后台监听已启动 · 用蓝牙播放网易云时，亮屏和熄屏都会主动检测音量，耗电会增加。";
+        return failure == null ? "正在启动后台监听…" : failure;
     }
 
     private static void failed(RuntimeException e) {
-        failure = "系统限制了后台启动，请检查应用耗电管理后重新打开熄屏监听。";
-        Log.w("EarHeart", "Screen-off monitoring unavailable", e);
+        failure = "系统限制了后台启动，请检查应用耗电管理后重新打开后台监听。";
+        Log.w("EarHeart", "Background monitoring unavailable", e);
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -98,7 +98,7 @@ public final class ScreenOffService extends Service {
 
     private Notification notification() {
         NotificationManager manager = getSystemService(NotificationManager.class);
-        NotificationChannel channel = new NotificationChannel(CHANNEL, "熄屏音量监听", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "后台音量监听", NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
@@ -107,7 +107,7 @@ public final class ScreenOffService extends Service {
                 new Intent(this, ScreenOffService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_tile)
-                .setContentTitle("耳边红心 · 熄屏监听")
+                .setContentTitle("耳边红心 · 后台监听")
                 .setContentText("连接蓝牙听网易云时，识别音量组合")
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -115,7 +115,7 @@ public final class ScreenOffService extends Service {
                 .setShowWhen(false)
                 .addAction(new Notification.Action.Builder(
                         android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_tile),
-                        "关闭熄屏监听", stop).build());
+                        "关闭后台监听", stop).build());
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
@@ -134,19 +134,22 @@ public final class ScreenOffService extends Service {
         @Override public void run() {
             long now = SystemClock.elapsedRealtime();
             if (schedule.due(now)) {
-                if (!wanted(Shortcut.prefs(ScreenOffService.this)) || !Player.allowed(ScreenOffService.this)) {
+                boolean access = Player.allowed(ScreenOffService.this);
+                VolumeMonitor.get(ScreenOffService.this).sync(access);
+                if (!access || !wanted(Shortcut.prefs(ScreenOffService.this))) {
                     stopSelf();
                     return;
                 }
                 lastCheck = now;
                 boolean interactive = getSystemService(PowerManager.class).isInteractive();
-                boolean bluetooth = !interactive && !Shortcut.bluetooth(ScreenOffService.this).isEmpty();
+                boolean bluetooth = !Shortcut.bluetooth(ScreenOffService.this).isEmpty();
                 boolean playing = bluetooth && playingMusic();
-                schedule.checked(now, interactive, bluetooth, playing);
-                state = interactive ? "screen-on" : !bluetooth ? "no-bluetooth" : playing ? "playing" : "paused";
+                schedule.checked(now, bluetooth, playing);
+                state = !bluetooth ? "no-bluetooth" : !playing ? "paused" :
+                        interactive ? "playing-screen-on" : "playing-screen-off";
             }
             if (schedule.sampling()) {
-                MusicListener.sampleScreenOff();
+                VolumeMonitor.get(ScreenOffService.this).samplePlayback();
                 samples++;
             }
             // Some systems skip SCREEN_OFF even when the user allows background activity.
@@ -180,5 +183,9 @@ public final class ScreenOffService extends Service {
     @Override protected void dump(FileDescriptor fd, PrintWriter out, String[] args) {
         out.println("foreground=" + running + " sampling=" + schedule.sampling() + " samples=" + samples
                 + " state=" + state + " checkAgeMs=" + (SystemClock.elapsedRealtime() - lastCheck));
+        VolumeMonitor.get(this).dump(out);
+        Player p = Player.read(this);
+        out.println("bluetooth=" + !Shortcut.bluetooth(this).isEmpty() + " playing=" + p.playing
+                + " trackPresent=" + !p.track.isEmpty() + " heart=" + p.state + " ready=" + p.ready());
     }
 }
